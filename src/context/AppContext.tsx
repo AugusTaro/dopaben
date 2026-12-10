@@ -11,9 +11,16 @@ import type { ReactNode } from 'react'
 import { dbInstance } from '../db/database'
 import { parseBackupJson, parseImportPacks } from '../logic/importer'
 import { navigateTo, parseHash } from '../logic/router'
+import {
+  getAccountIdFromTab,
+  getOrderedFollowedAccounts,
+  parseTimelineTabSetting,
+  resolveValidTimelineTab,
+} from '../logic/timeline'
 import type {
   Account,
   AppRoute,
+  FollowRecord,
   ImportSummary,
   Post,
   SortMode,
@@ -59,6 +66,7 @@ interface AppContextValue {
   posts: Post[]
   studyStatesMap: Map<string, StudyState>
   followedIds: Set<string>
+  followedAccounts: Account[]
   theme: ThemeMode
   sortMode: SortMode
   timelineTab: TimelineTab
@@ -80,9 +88,11 @@ interface AppContextValue {
   deleteAccount: (accountId: string) => Promise<void>
   importJsonText: (
     raw: string,
+    options?: { autoFollowNewAccounts?: boolean },
   ) => Promise<{ ok: true; summary: ImportSummary } | { ok: false; error: string }>
   importJsonTexts: (
     rawList: string[],
+    options?: { autoFollowNewAccounts?: boolean },
   ) => Promise<{ ok: true; summary: ImportSummary } | { ok: false; error: string }>
   restoreBackupText: (
     raw: string,
@@ -105,7 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [studyStatesMap, setStudyStatesMap] = useState<Map<string, StudyState>>(
     () => new Map(),
   )
-  const [followedIds, setFollowedIds] = useState<Set<string>>(() => new Set())
+  const [follows, setFollows] = useState<FollowRecord[]>([])
   const [theme, setThemeState] = useState<ThemeMode>('light')
   const [sortMode, setSortModeState] = useState<SortMode>('weakness')
   const [timelineTab, setTimelineTabState] =
@@ -129,9 +139,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const loadSnapshot = useCallback(async (bumpVersion = false) => {
     const snap = await dbInstance.getSnapshot()
-    setAccounts(
-      [...snap.accounts].sort((a, b) => a.createdAt - b.createdAt),
+    const sortedAccounts = [...snap.accounts].sort(
+      (a, b) => a.createdAt - b.createdAt,
     )
+    setAccounts(sortedAccounts)
     setPosts([...snap.posts].sort((a, b) => a.order - b.order))
 
     const nextStates = new Map<string, StudyState>()
@@ -140,7 +151,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     setStudyStatesMap(nextStates)
 
-    setFollowedIds(new Set(snap.follows.map((f) => f.accountId)))
+    setFollows([...snap.follows].sort((a, b) => a.followedAt - b.followedAt))
+
+    const nextAccountsMap = new Map(sortedAccounts.map((a) => [a.id, a]))
+    const nextFollowedSet = new Set(snap.follows.map((f) => f.accountId))
 
     const settingsMap = new Map(snap.settings.map((s) => [s.key, s.value]))
     const savedTheme = settingsMap.get('theme')
@@ -154,9 +168,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const savedSort = settingsMap.get('sortMode')
     setSortModeState(savedSort === 'random' ? 'random' : 'weakness')
 
-    const savedTab = settingsMap.get('timelineTab')
+    const parsedTab = parseTimelineTabSetting(settingsMap.get('timelineTab'))
     setTimelineTabState(
-      savedTab === 'following' ? 'following' : 'recommended',
+      resolveValidTimelineTab(parsedTab, nextFollowedSet, nextAccountsMap),
     )
 
     if (bumpVersion) {
@@ -199,6 +213,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return map
   }, [accounts])
+
+  const followedIds = useMemo(
+    () => new Set(follows.map((f) => f.accountId)),
+    [follows],
+  )
+
+  const followedAccounts = useMemo(
+    () => getOrderedFollowedAccounts(follows, accountsMap),
+    [follows, accountsMap],
+  )
 
   const setTheme = useCallback(async (nextTheme: ThemeMode) => {
     setThemeState(nextTheme)
@@ -261,13 +285,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toggleFollow = useCallback(
     async (accountId: string) => {
       const nowFollowing = await dbInstance.toggleFollow(accountId)
-      setFollowedIds((prev) => {
-        const next = new Set(prev)
-        if (nowFollowing) next.add(accountId)
-        else next.delete(accountId)
-        return next
+      setFollows((prev) => {
+        if (nowFollowing) {
+          if (prev.some((f) => f.accountId === accountId)) return prev
+          return [...prev, { accountId, followedAt: Date.now() }]
+        }
+        return prev.filter((f) => f.accountId !== accountId)
       })
-      showToast(nowFollowing ? 'フォローしました' : 'フォローを解除しました')
+      if (!nowFollowing) {
+        setTimelineTabState((curr) => {
+          if (getAccountIdFromTab(curr) === accountId) {
+            void dbInstance.setSetting('timelineTab', 'recommended')
+            return 'recommended'
+          }
+          return curr
+        })
+      }
+      showToast(
+        nowFollowing
+          ? 'フォローしました（ホームのTLタブに追加）'
+          : 'フォローを解除しました',
+      )
     },
     [showToast],
   )
@@ -298,6 +336,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const importJsonTexts = useCallback(
     async (
       rawList: string[],
+      options?: { autoFollowNewAccounts?: boolean },
     ): Promise<
       { ok: true; summary: ImportSummary } | { ok: false; error: string }
     > => {
@@ -312,7 +351,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         allPacks.push(...parsed.data)
       }
 
-      const summary = await dbInstance.importPacks(allPacks)
+      const summary = await dbInstance.importPacks(allPacks, {
+        autoFollowNewAccounts: options?.autoFollowNewAccounts ?? true,
+      })
       await loadSnapshot(true)
       showToast(
         `${summary.accountCount}アカウント・${summary.postCount}問を取り込みました`,
@@ -323,7 +364,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const importJsonText = useCallback(
-    async (raw: string) => importJsonTexts([raw]),
+    async (raw: string, options?: { autoFollowNewAccounts?: boolean }) =>
+      importJsonTexts([raw], options),
     [importJsonTexts],
   )
 
@@ -379,6 +421,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       posts,
       studyStatesMap,
       followedIds,
+      followedAccounts,
       theme,
       sortMode,
       timelineTab,
@@ -414,6 +457,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       posts,
       studyStatesMap,
       followedIds,
+      followedAccounts,
       theme,
       sortMode,
       timelineTab,

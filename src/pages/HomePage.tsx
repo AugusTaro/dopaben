@@ -2,13 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BrandIcon,
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   RefreshIcon,
   SparkleIcon,
 } from '../components/Icons'
 import { PostCard } from '../components/PostCard'
 import { useApp } from '../context/AppContext'
 import { generateWave } from '../logic/feed'
-import type { FeedItem, Post, SortMode } from '../types/models'
+import {
+  filterPostsForTab,
+  getAccountIdFromTab,
+  makeAccountTab,
+  resolveValidTimelineTab,
+} from '../logic/timeline'
+import type { FeedItem, Post, SortMode, TimelineTab } from '../types/models'
 
 const WAVE_SIZE = 15
 
@@ -18,6 +26,7 @@ export function HomePage() {
     accountsMap,
     studyStatesMap,
     followedIds,
+    followedAccounts,
     sortMode,
     setSortMode,
     timelineTab,
@@ -31,9 +40,23 @@ export function HomePage() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [shuffleNonce, setShuffleNonce] = useState(0)
   const [feedItems, setFeedItems] = useState<FeedItem[]>([])
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(false)
+
   const menuRef = useRef<HTMLDivElement | null>(null)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
+  const tabScrollRef = useRef<HTMLDivElement | null>(null)
   const waveSeqRef = useRef(0)
+
+  const effectiveTab = useMemo(
+    () => resolveValidTimelineTab(timelineTab, followedIds, accountsMap),
+    [timelineTab, followedIds, accountsMap],
+  )
+
+  const activeAccountId = getAccountIdFromTab(effectiveTab)
+  const activeAccount = activeAccountId
+    ? accountsMap.get(activeAccountId)
+    : undefined
 
   // Keep latest studyStates in a ref so tapping Good/Bad never causes the active timeline to jump
   const studyStatesRef = useRef(studyStatesMap)
@@ -46,12 +69,10 @@ export function HomePage() {
     [followedIds],
   )
 
-  const candidatePosts = useMemo(() => {
-    if (timelineTab === 'following') {
-      return posts.filter((p) => followedIds.has(p.accountId))
-    }
-    return posts
-  }, [posts, timelineTab, followedIds])
+  const candidatePosts = useMemo(
+    () => filterPostsForTab(posts, effectiveTab, followedIds),
+    [posts, effectiveTab, followedIds],
+  )
 
   const candidatePostsRef = useRef<Post[]>(candidatePosts)
   useEffect(() => {
@@ -68,9 +89,9 @@ export function HomePage() {
 
   // Rebuild Wave 1 only when tab, sort mode, dataset import/delete, follows (on following tab), or manual reshuffle changes
   const rebuildDependencyKey =
-    timelineTab === 'following'
-      ? `${timelineTab}|${sortMode}|${dataVersion}|${followedKey}|${shuffleNonce}`
-      : `${timelineTab}|${sortMode}|${dataVersion}|${shuffleNonce}`
+    effectiveTab === 'following'
+      ? `${effectiveTab}|${sortMode}|${dataVersion}|${followedKey}|${shuffleNonce}`
+      : `${effectiveTab}|${sortMode}|${dataVersion}|${shuffleNonce}`
 
   useEffect(() => {
     const pool = candidatePostsRef.current
@@ -97,7 +118,6 @@ export function HomePage() {
     if (pool.length === 0) return
 
     setFeedItems((prev) => {
-      // Cap total DOM items cleanly while keeping endless scrolling smooth
       const recentIds = prev.slice(-3).map((item) => item.post.id)
       waveSeqRef.current += 1
       const waveId = waveSeqRef.current
@@ -142,6 +162,50 @@ export function HomePage() {
     return () => document.removeEventListener('mousedown', handleOutside)
   }, [menuOpen])
 
+  // Track horizontal overflow state of the timeline tab bar
+  const updateTabScrollIndicators = useCallback(() => {
+    const el = tabScrollRef.current
+    if (!el) return
+    setCanScrollLeft(el.scrollLeft > 4)
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+  }, [])
+
+  useEffect(() => {
+    updateTabScrollIndicators()
+    const el = tabScrollRef.current
+    if (!el) return
+    const onScroll = () => updateTabScrollIndicators()
+    el.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [updateTabScrollIndicators, followedAccounts.length])
+
+  // Smoothly scroll the newly selected tab into view
+  useEffect(() => {
+    const el = tabScrollRef.current
+    if (!el) return
+    const activeBtn = el.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      })
+    }
+  }, [effectiveTab])
+
+  const scrollTabsBy = (delta: number) => {
+    tabScrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' })
+  }
+
+  const handleSelectTab = (tab: TimelineTab) => {
+    void setTimelineTab(tab)
+    window.scrollTo({ top: 0 })
+  }
+
   const handleSelectSort = async (mode: SortMode) => {
     setMenuOpen(false)
     await setSortMode(mode)
@@ -180,7 +244,20 @@ export function HomePage() {
             <span className="header-mobile-brand">
               <BrandIcon width={26} height={26} />
             </span>
-            <h1 className="header-title">ホーム</h1>
+            <div style={{ minWidth: 0 }}>
+              <h1 className="header-title">ホーム</h1>
+              {activeAccount && (
+                <button
+                  type="button"
+                  className="header-subtitle-link"
+                  onClick={() =>
+                    navigate({ page: 'profile', accountId: activeAccount.id })
+                  }
+                >
+                  {activeAccount.name} · 全{candidatePosts.length}問
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="popover-anchor" ref={menuRef}>
@@ -212,7 +289,9 @@ export function HomePage() {
                     </span>
                   </div>
                   {sortMode === 'weakness' && (
-                    <CheckIcon style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <CheckIcon
+                      style={{ color: 'var(--accent)', flexShrink: 0 }}
+                    />
                   )}
                 </button>
                 <button
@@ -229,7 +308,9 @@ export function HomePage() {
                     </span>
                   </div>
                   {sortMode === 'random' && (
-                    <CheckIcon style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <CheckIcon
+                      style={{ color: 'var(--accent)', flexShrink: 0 }}
+                    />
                   )}
                 </button>
                 <div className="popover-divider" />
@@ -248,36 +329,97 @@ export function HomePage() {
           </div>
         </div>
 
-        <div className="tab-bar" role="tablist" aria-label="タイムライン切替">
-          <button
-            type="button"
-            role="tab"
-            id="tab-recommended"
-            aria-selected={timelineTab === 'recommended'}
-            className={`tab-item${timelineTab === 'recommended' ? ' active' : ''}`}
-            onClick={() => void setTimelineTab('recommended')}
+        <div className="tab-bar-wrap">
+          {canScrollLeft && (
+            <button
+              type="button"
+              className="tab-scroll-btn left"
+              aria-label="タブを左にスクロール"
+              onClick={() => scrollTabsBy(-220)}
+            >
+              <ChevronLeftIcon />
+            </button>
+          )}
+
+          <div
+            ref={tabScrollRef}
+            className="tab-bar-scroll"
+            role="tablist"
+            aria-label="タイムライン切替"
           >
-            <span className="tab-item-label">おすすめ</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-following"
-            aria-selected={timelineTab === 'following'}
-            className={`tab-item${timelineTab === 'following' ? ' active' : ''}`}
-            onClick={() => void setTimelineTab('following')}
-          >
-            <span className="tab-item-label">フォロー中</span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-recommended"
+              aria-selected={effectiveTab === 'recommended'}
+              className={`tab-item${effectiveTab === 'recommended' ? ' active' : ''}`}
+              onClick={() => handleSelectTab('recommended')}
+            >
+              <span className="tab-item-label">おすすめ</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              id="tab-following"
+              aria-selected={effectiveTab === 'following'}
+              className={`tab-item${effectiveTab === 'following' ? ' active' : ''}`}
+              onClick={() => handleSelectTab('following')}
+            >
+              <span className="tab-item-label">フォロー中</span>
+            </button>
+
+            {followedAccounts.map((acc) => {
+              const accTab = makeAccountTab(acc.id)
+              const isSelected = effectiveTab === accTab
+              const isEmojiAvatar =
+                !acc.avatar.startsWith('http://') &&
+                !acc.avatar.startsWith('https://') &&
+                !acc.avatar.startsWith('data:image/')
+              return (
+                <button
+                  key={acc.id}
+                  type="button"
+                  role="tab"
+                  id={`tab-account-${acc.id}`}
+                  aria-selected={isSelected}
+                  className={`tab-item tab-item-account${isSelected ? ' active' : ''}`}
+                  onClick={() => handleSelectTab(accTab)}
+                >
+                  <span className="tab-item-label">
+                    {isEmojiAvatar && acc.avatar && (
+                      <span className="tab-account-avatar" aria-hidden="true">
+                        {acc.avatar}
+                      </span>
+                    )}
+                    <span className="tab-account-name">{acc.name}</span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          {canScrollRight && (
+            <button
+              type="button"
+              className="tab-scroll-btn right"
+              aria-label="タブを右にスクロール"
+              onClick={() => scrollTabsBy(220)}
+            >
+              <ChevronRightIcon />
+            </button>
+          )}
         </div>
       </header>
 
       {visibleFeedItems.length === 0 ? (
-        timelineTab === 'following' && posts.length > 0 ? (
+        effectiveTab === 'following' && posts.length > 0 ? (
           <div className="empty-state">
-            <h2 className="empty-state-title">フォロー中のアカウントがありません</h2>
+            <h2 className="empty-state-title">
+              フォロー中のアカウントがありません
+            </h2>
             <p className="empty-state-desc">
-              学習したい年度や試験区分のアカウントをフォローすると、ここにその問題だけが流れます。
+              学習したい年度や試験区分のアカウントをフォローすると、ここに問題が流れ、上部タブから年度ごとのTLを切り替えられます。
             </p>
             <button
               type="button"
@@ -285,6 +427,22 @@ export function HomePage() {
               onClick={() => navigate({ page: 'explore', query: '', tag: '' })}
             >
               アカウントを探す
+            </button>
+          </div>
+        ) : activeAccount ? (
+          <div className="empty-state">
+            <h2 className="empty-state-title">
+              {activeAccount.name} に問題がありません
+            </h2>
+            <p className="empty-state-desc">
+              このアカウントの問題をインポートするか、別のタイムラインタブに切り替えてください。
+            </p>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => handleSelectTab('recommended')}
+            >
+              おすすめに戻る
             </button>
           </div>
         ) : (

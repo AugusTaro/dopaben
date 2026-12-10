@@ -116,19 +116,23 @@ export class DopabenDatabase {
 
   /**
    * Upserts accounts and posts without modifying existing studyStates or follows.
+   * When autoFollowNewAccounts is true, only newly added accounts are auto-followed;
+   * re-importing an existing account never alters its follow state.
    */
   async importPacks(
     packs: readonly AccountPackV1[],
-    options?: { markAsSample?: boolean },
+    options?: { markAsSample?: boolean; autoFollowNewAccounts?: boolean },
   ): Promise<ImportSummary> {
     const db = await this.getDb()
-    const tx = db.transaction(['accounts', 'posts'], 'readwrite')
+    const tx = db.transaction(['accounts', 'posts', 'follows'], 'readwrite')
     const accountStore = tx.objectStore('accounts')
     const postStore = tx.objectStore('posts')
+    const followStore = tx.objectStore('follows')
 
     const now = Date.now()
     let newPostCount = 0
     let updatedPostCount = 0
+    let newAccountSeq = 0
     const seenAccounts = new Set<string>()
 
     for (const pack of packs) {
@@ -145,6 +149,17 @@ export class DopabenDatabase {
         updatedAt: now,
       }
       await accountStore.put(accountRecord)
+
+      if (!existingAccount && options?.autoFollowNewAccounts) {
+        const existingFollow = await followStore.get(pack.account.id)
+        if (!existingFollow) {
+          await followStore.put({
+            accountId: pack.account.id,
+            followedAt: now + newAccountSeq,
+          })
+          newAccountSeq += 1
+        }
+      }
 
       for (let i = 0; i < pack.posts.length; i++) {
         const rawPost = pack.posts[i]

@@ -215,4 +215,22 @@ describe('DopabenDatabase (IndexedDB integration)', () => {
     ])
     expect(overwrittenSnap.posts).toHaveLength(2)
   })
+
+  it('auto-follows newly imported accounts when enabled without overriding unfollow on re-import', async () => {
+    const db = createTestDb()
+    await db.importPacks([SAMPLE_PACK], { autoFollowNewAccounts: true })
+    let snap = await db.getSnapshot()
+    expect(snap.follows.map((f) => f.accountId)).toEqual([
+      'sc_2024_autumn_am2',
+    ])
+
+    // User explicitly unfollows the account
+    const nowFollowing = await db.toggleFollow('sc_2024_autumn_am2')
+    expect(nowFollowing).toBe(false)
+
+    // Re-importing same account with autoFollowNewAccounts: true must NOT re-follow it
+    await db.importPacks([SAMPLE_PACK], { autoFollowNewAccounts: true })
+    snap = await db.getSnapshot()
+    expect(snap.follows).toHaveLength(0)
+  })
 })
