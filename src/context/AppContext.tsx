@@ -1,0 +1,451 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import type { ReactNode } from 'react'
+import { dbInstance } from '../db/database'
+import { parseBackupJson, parseImportPacks } from '../logic/importer'
+import { navigateTo, parseHash } from '../logic/router'
+import type {
+  Account,
+  AppRoute,
+  ImportSummary,
+  Post,
+  SortMode,
+  StudyState,
+  ThemeMode,
+  TimelineTab,
+} from '../types/models'
+
+const THEME_COLORS: Record<ThemeMode, string> = {
+  light: '#FFFFFF',
+  dim: '#15202B',
+  black: '#000000',
+}
+
+function applyThemeToDocument(theme: ThemeMode): void {
+  document.documentElement.setAttribute('data-theme', theme)
+  try {
+    localStorage.setItem('dopaben_theme', theme)
+  } catch {
+    // ignore storage restriction
+  }
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) {
+    meta.setAttribute('content', THEME_COLORS[theme])
+  }
+  const statusBar = document.querySelector(
+    'meta[name="apple-mobile-web-app-status-bar-style"]',
+  )
+  if (statusBar) {
+    statusBar.setAttribute(
+      'content',
+      theme === 'light' ? 'default' : 'black-translucent',
+    )
+  }
+}
+
+interface AppContextValue {
+  ready: boolean
+  route: AppRoute
+  navigate: (route: AppRoute) => void
+  accounts: Account[]
+  accountsMap: Map<string, Account>
+  posts: Post[]
+  studyStatesMap: Map<string, StudyState>
+  followedIds: Set<string>
+  theme: ThemeMode
+  sortMode: SortMode
+  timelineTab: TimelineTab
+  dataVersion: number
+  toastMessage: string | null
+  quickImportOpen: boolean
+  lightboxSrc: string | null
+  setQuickImportOpen: (open: boolean) => void
+  setLightboxSrc: (src: string | null) => void
+  showToast: (msg: string) => void
+  setTheme: (theme: ThemeMode) => Promise<void>
+  setSortMode: (mode: SortMode) => Promise<void>
+  setTimelineTab: (tab: TimelineTab) => Promise<void>
+  incrementReaction: (postId: string, kind: 'good' | 'bad') => Promise<void>
+  resetPostCounts: (postId: string) => Promise<void>
+  toggleBookmark: (postId: string) => Promise<void>
+  toggleFollow: (accountId: string) => Promise<void>
+  deletePost: (postId: string) => Promise<void>
+  deleteAccount: (accountId: string) => Promise<void>
+  importJsonText: (
+    raw: string,
+  ) => Promise<{ ok: true; summary: ImportSummary } | { ok: false; error: string }>
+  importJsonTexts: (
+    rawList: string[],
+  ) => Promise<{ ok: true; summary: ImportSummary } | { ok: false; error: string }>
+  restoreBackupText: (
+    raw: string,
+    mode: 'merge' | 'overwrite',
+  ) => Promise<{ ok: true } | { ok: false; error: string }>
+  exportFullBackupJson: () => Promise<string>
+  insertSampleData: () => Promise<void>
+  removeSampleData: () => Promise<void>
+}
+
+const AppContext = createContext<AppContextValue | null>(null)
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false)
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseHash(window.location.hash),
+  )
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [posts, setPosts] = useState<Post[]>([])
+  const [studyStatesMap, setStudyStatesMap] = useState<Map<string, StudyState>>(
+    () => new Map(),
+  )
+  const [followedIds, setFollowedIds] = useState<Set<string>>(() => new Set())
+  const [theme, setThemeState] = useState<ThemeMode>('light')
+  const [sortMode, setSortModeState] = useState<SortMode>('weakness')
+  const [timelineTab, setTimelineTabState] =
+    useState<TimelineTab>('recommended')
+  const [dataVersion, setDataVersion] = useState(0)
+
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const [quickImportOpen, setQuickImportOpen] = useState(false)
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null)
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg)
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null)
+    }, 2800)
+  }, [])
+
+  const loadSnapshot = useCallback(async (bumpVersion = false) => {
+    const snap = await dbInstance.getSnapshot()
+    setAccounts(
+      [...snap.accounts].sort((a, b) => a.createdAt - b.createdAt),
+    )
+    setPosts([...snap.posts].sort((a, b) => a.order - b.order))
+
+    const nextStates = new Map<string, StudyState>()
+    for (const s of snap.studyStates) {
+      nextStates.set(s.postId, s)
+    }
+    setStudyStatesMap(nextStates)
+
+    setFollowedIds(new Set(snap.follows.map((f) => f.accountId)))
+
+    const settingsMap = new Map(snap.settings.map((s) => [s.key, s.value]))
+    const savedTheme = settingsMap.get('theme')
+    const resolvedTheme: ThemeMode =
+      savedTheme === 'dim' || savedTheme === 'black' || savedTheme === 'light'
+        ? savedTheme
+        : 'light'
+    setThemeState(resolvedTheme)
+    applyThemeToDocument(resolvedTheme)
+
+    const savedSort = settingsMap.get('sortMode')
+    setSortModeState(savedSort === 'random' ? 'random' : 'weakness')
+
+    const savedTab = settingsMap.get('timelineTab')
+    setTimelineTabState(
+      savedTab === 'following' ? 'following' : 'recommended',
+    )
+
+    if (bumpVersion) {
+      setDataVersion((v) => v + 1)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      await dbInstance.ensureInitialSampleData()
+      if (!active) return
+      await loadSnapshot(true)
+      if (active) setReady(true)
+    })()
+    return () => {
+      active = false
+    }
+  }, [loadSnapshot])
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setRoute(parseHash(window.location.hash))
+      window.scrollTo({ top: 0 })
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  const navigate = useCallback((nextRoute: AppRoute) => {
+    navigateTo(nextRoute)
+    setRoute(nextRoute)
+    window.scrollTo({ top: 0 })
+  }, [])
+
+  const accountsMap = useMemo(() => {
+    const map = new Map<string, Account>()
+    for (const acc of accounts) {
+      map.set(acc.id, acc)
+    }
+    return map
+  }, [accounts])
+
+  const setTheme = useCallback(async (nextTheme: ThemeMode) => {
+    setThemeState(nextTheme)
+    applyThemeToDocument(nextTheme)
+    await dbInstance.setSetting('theme', nextTheme)
+  }, [])
+
+  const setSortMode = useCallback(async (nextMode: SortMode) => {
+    setSortModeState(nextMode)
+    await dbInstance.setSetting('sortMode', nextMode)
+  }, [])
+
+  const setTimelineTab = useCallback(async (nextTab: TimelineTab) => {
+    setTimelineTabState(nextTab)
+    await dbInstance.setSetting('timelineTab', nextTab)
+  }, [])
+
+  const incrementReaction = useCallback(
+    async (postId: string, kind: 'good' | 'bad') => {
+      const updated = await dbInstance.incrementReaction(postId, kind)
+      setStudyStatesMap((prev) => {
+        const next = new Map(prev)
+        next.set(postId, updated)
+        return next
+      })
+    },
+    [],
+  )
+
+  const resetPostCounts = useCallback(
+    async (postId: string) => {
+      const updated = await dbInstance.resetPostCounts(postId)
+      setStudyStatesMap((prev) => {
+        const next = new Map(prev)
+        next.set(postId, updated)
+        return next
+      })
+      showToast('Good / Bad カウントをリセットしました')
+    },
+    [showToast],
+  )
+
+  const toggleBookmark = useCallback(
+    async (postId: string) => {
+      const updated = await dbInstance.toggleBookmark(postId)
+      setStudyStatesMap((prev) => {
+        const next = new Map(prev)
+        next.set(postId, updated)
+        return next
+      })
+      showToast(
+        updated.bookmarked
+          ? 'ブックマークに追加しました'
+          : 'ブックマークを解除しました',
+      )
+    },
+    [showToast],
+  )
+
+  const toggleFollow = useCallback(
+    async (accountId: string) => {
+      const nowFollowing = await dbInstance.toggleFollow(accountId)
+      setFollowedIds((prev) => {
+        const next = new Set(prev)
+        if (nowFollowing) next.add(accountId)
+        else next.delete(accountId)
+        return next
+      })
+      showToast(nowFollowing ? 'フォローしました' : 'フォローを解除しました')
+    },
+    [showToast],
+  )
+
+  const deletePost = useCallback(
+    async (postId: string) => {
+      await dbInstance.deletePost(postId)
+      setPosts((prev) => prev.filter((p) => p.id !== postId))
+      setStudyStatesMap((prev) => {
+        const next = new Map(prev)
+        next.delete(postId)
+        return next
+      })
+      showToast('問題を削除しました')
+    },
+    [showToast],
+  )
+
+  const deleteAccount = useCallback(
+    async (accountId: string) => {
+      await dbInstance.deleteAccount(accountId)
+      await loadSnapshot(true)
+      showToast('アカウントと関連問題を削除しました')
+    },
+    [loadSnapshot, showToast],
+  )
+
+  const importJsonTexts = useCallback(
+    async (
+      rawList: string[],
+    ): Promise<
+      { ok: true; summary: ImportSummary } | { ok: false; error: string }
+    > => {
+      const allPacks = []
+      for (let i = 0; i < rawList.length; i++) {
+        const parsed = parseImportPacks(rawList[i])
+        if (!parsed.ok) {
+          const prefix =
+            rawList.length > 1 ? `${i + 1}件目のファイル: ` : ''
+          return { ok: false, error: `${prefix}${parsed.error}` }
+        }
+        allPacks.push(...parsed.data)
+      }
+
+      const summary = await dbInstance.importPacks(allPacks)
+      await loadSnapshot(true)
+      showToast(
+        `${summary.accountCount}アカウント・${summary.postCount}問を取り込みました`,
+      )
+      return { ok: true, summary }
+    },
+    [loadSnapshot, showToast],
+  )
+
+  const importJsonText = useCallback(
+    async (raw: string) => importJsonTexts([raw]),
+    [importJsonTexts],
+  )
+
+  const restoreBackupText = useCallback(
+    async (
+      raw: string,
+      mode: 'merge' | 'overwrite',
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      const parsed = parseBackupJson(raw)
+      if (!parsed.ok) return { ok: false, error: parsed.error }
+      await dbInstance.restoreBackup(parsed.data, mode)
+      await loadSnapshot(true)
+      showToast(
+        mode === 'overwrite'
+          ? 'バックアップから完全上書き復元しました'
+          : 'バックアップをマージ復元しました',
+      )
+      return { ok: true }
+    },
+    [loadSnapshot, showToast],
+  )
+
+  const exportFullBackupJson = useCallback(async () => {
+    const backup = await dbInstance.exportFullBackup()
+    return JSON.stringify(backup, null, 2)
+  }, [])
+
+  const insertSampleData = useCallback(async () => {
+    const summary = await dbInstance.insertSampleData()
+    await loadSnapshot(true)
+    showToast(
+      `サンプルデータ（${summary.accountCount}アカウント・${summary.postCount}問）を再投入しました`,
+    )
+  }, [loadSnapshot, showToast])
+
+  const removeSampleData = useCallback(async () => {
+    const removed = await dbInstance.removeSampleData()
+    await loadSnapshot(true)
+    showToast(
+      removed > 0
+        ? `サンプルデータ（${removed}アカウント）を削除しました`
+        : '削除対象のサンプルデータはありません',
+    )
+  }, [loadSnapshot, showToast])
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      ready,
+      route,
+      navigate,
+      accounts,
+      accountsMap,
+      posts,
+      studyStatesMap,
+      followedIds,
+      theme,
+      sortMode,
+      timelineTab,
+      dataVersion,
+      toastMessage,
+      quickImportOpen,
+      lightboxSrc,
+      setQuickImportOpen,
+      setLightboxSrc,
+      showToast,
+      setTheme,
+      setSortMode,
+      setTimelineTab,
+      incrementReaction,
+      resetPostCounts,
+      toggleBookmark,
+      toggleFollow,
+      deletePost,
+      deleteAccount,
+      importJsonText,
+      importJsonTexts,
+      restoreBackupText,
+      exportFullBackupJson,
+      insertSampleData,
+      removeSampleData,
+    }),
+    [
+      ready,
+      route,
+      navigate,
+      accounts,
+      accountsMap,
+      posts,
+      studyStatesMap,
+      followedIds,
+      theme,
+      sortMode,
+      timelineTab,
+      dataVersion,
+      toastMessage,
+      quickImportOpen,
+      lightboxSrc,
+      showToast,
+      setTheme,
+      setSortMode,
+      setTimelineTab,
+      incrementReaction,
+      resetPostCounts,
+      toggleBookmark,
+      toggleFollow,
+      deletePost,
+      deleteAccount,
+      importJsonText,
+      importJsonTexts,
+      restoreBackupText,
+      exportFullBackupJson,
+      insertSampleData,
+      removeSampleData,
+    ],
+  )
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext)
+  if (!ctx) throw new Error('useApp must be used inside AppProvider')
+  return ctx
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#FFFFFF" />
+    <meta
+      name="description"
+      content="ドパ勉 — 旧Twitter風タイムラインで一問一答・資格試験の過去問をテンポよく学習できる個人向けPWA"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="ドパ勉" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231D9BF0'/%3E%3Crect x='12' y='15' width='40' height='31' rx='9' fill='%23FFF'/%3E%3Cpolygon points='20,44 15,54 29,45' fill='%23FFF'/%3E%3Cpolygon points='34.5,20.5 25.5,31.5 31.2,31.5 29,41 39,29.5 32.8,29.5' fill='%231D9BF0'/%3E%3C/svg%3E"
+    />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>ドパ勉 — タイムライン学習</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('dopaben_theme');
+          var theme = saved === 'dim' || saved === 'black' || saved === 'light' ? saved : 'light';
+          document.documentElement.setAttribute('data-theme', theme);
+          var colors = { light: '#FFFFFF', dim: '#15202B', black: '#000000' };
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', colors[theme]);
+        } catch (_e) {
+          // ignore storage errors
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

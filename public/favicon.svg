@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1D9BF0" />
+      <stop offset="100%" stop-color="#178BE4" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)" />
+  <rect x="12" y="15" width="40" height="31" rx="9" fill="#FFFFFF" />
+  <polygon points="20,44 15,54 29,45" fill="#FFFFFF" />
+  <polygon points="34.5,20.5 25.5,31.5 31.2,31.5 29,41 39,29.5 32.8,29.5" fill="#1D9BF0" />
+</svg>

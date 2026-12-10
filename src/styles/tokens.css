@@ -1,0 +1,91 @@
+:root,
+html[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-translucent: rgba(255, 255, 255, 0.86);
+  --surface: #f7f9f9;
+  --surface-elevated: #ffffff;
+  --surface-hover: #eff3f4;
+  --tweet-hover: rgba(15, 20, 25, 0.025);
+  --border: #eff3f4;
+  --border-strong: #cfd9de;
+  --text: #0f1419;
+  --text-secondary: #536471;
+  --text-inverse: #ffffff;
+  --btn-dark-bg: #0f1419;
+  --btn-dark-text: #ffffff;
+  --btn-dark-hover: #272c30;
+  --shadow-popover: 0 0 15px rgba(101, 119, 134, 0.2),
+    0 0 3px 1px rgba(101, 119, 134, 0.15);
+  --shadow-fab: 0 4px 12px rgba(15, 20, 25, 0.24);
+  --backdrop: rgba(15, 20, 25, 0.45);
+}
+
+html[data-theme='dim'] {
+  color-scheme: dark;
+  --bg: #15202b;
+  --bg-translucent: rgba(21, 32, 43, 0.86);
+  --surface: #1e2732;
+  --surface-elevated: #15202b;
+  --surface-hover: #273340;
+  --tweet-hover: rgba(255, 255, 255, 0.03);
+  --border: #38444d;
+  --border-strong: #425364;
+  --text: #f7f9f9;
+  --text-secondary: #8b98a5;
+  --text-inverse: #0f1419;
+  --btn-dark-bg: #eff3f4;
+  --btn-dark-text: #0f1419;
+  --btn-dark-hover: #d7dbdc;
+  --shadow-popover: 0 0 15px rgba(255, 255, 255, 0.12),
+    0 0 3px 1px rgba(255, 255, 255, 0.08);
+  --shadow-fab: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --backdrop: rgba(91, 112, 131, 0.42);
+}
+
+html[data-theme='black'] {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-translucent: rgba(0, 0, 0, 0.82);
+  --surface: #16181c;
+  --surface-elevated: #000000;
+  --surface-hover: #1d1f23;
+  --tweet-hover: rgba(255, 255, 255, 0.03);
+  --border: #2f3336;
+  --border-strong: #3e4144;
+  --text: #e7e9ea;
+  --text-secondary: #71767b;
+  --text-inverse: #0f1419;
+  --btn-dark-bg: #eff3f4;
+  --btn-dark-text: #0f1419;
+  --btn-dark-hover: #d7dbdc;
+  --shadow-popover: 0 0 15px rgba(255, 255, 255, 0.16),
+    0 0 3px 1px rgba(255, 255, 255, 0.12);
+  --shadow-fab: 0 4px 16px rgba(0, 0, 0, 0.65);
+  --backdrop: rgba(91, 112, 131, 0.42);
+}
+
+:root {
+  --accent: #1d9bf0;
+  --accent-hover: #1a8cd8;
+  --accent-soft: rgba(29, 155, 240, 0.12);
+  --good: #00ba7c;
+  --good-soft: rgba(0, 186, 124, 0.12);
+  --bad: #f91880;
+  --bad-soft: rgba(249, 24, 128, 0.12);
+  --danger: #f4212e;
+  --danger-soft: rgba(244, 33, 46, 0.12);
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'BIZ UDPGothic', Meiryo,
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Liberation Mono', monospace;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
