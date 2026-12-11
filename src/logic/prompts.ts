@@ -32,13 +32,20 @@ export const SC_EXAM_DIVISIONS: readonly ScExamDivision[] = [
   { id: 'am1', label: '午前Ⅰ', questionCount: 30, avatar: '📘' },
 ]
 
+export function getScAccountId(
+  sessionId: string,
+  divisionId: 'am2' | 'am1' = 'am2',
+): string {
+  return `sc_${sessionId}_${divisionId}`
+}
+
 export function buildScPrompt(sessionId: string, divisionId: 'am2' | 'am1'): string {
   const session =
     SC_EXAM_SESSIONS.find((s) => s.id === sessionId) ?? SC_EXAM_SESSIONS[4]
   const division =
     SC_EXAM_DIVISIONS.find((d) => d.id === divisionId) ?? SC_EXAM_DIVISIONS[0]
 
-  const accountId = `sc_${session.id}_${division.id}`
+  const accountId = getScAccountId(session.id, division.id)
   const accountName = `SC ${session.label} ${division.label}`
   const handle = `@sc_${session.eraCode}_${division.id}`
   const bio = `情報処理安全確保支援士試験 ${session.longLabel} ${division.label}（全${division.questionCount}問）`

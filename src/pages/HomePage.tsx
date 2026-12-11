@@ -324,6 +324,17 @@ export function HomePage() {
                   <span>手動リシャッフル</span>
                   <RefreshIcon />
                 </button>
+                <button
+                  type="button"
+                  className="popover-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    navigate({ page: 'data' })
+                  }}
+                >
+                  <span>SC午前Ⅱ（10回分）を取込・管理</span>
+                </button>
               </div>
             )}
           </div>

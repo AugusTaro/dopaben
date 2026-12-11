@@ -81,6 +81,7 @@ describe('DopabenDatabase (IndexedDB integration)', () => {
     const summary1 = await db.importPacks([SAMPLE_PACK])
     expect(summary1).toEqual({
       accountCount: 1,
+      accountIds: ['sc_2024_autumn_am2'],
       postCount: 2,
       newPostCount: 2,
       updatedPostCount: 0,
@@ -113,6 +114,7 @@ describe('DopabenDatabase (IndexedDB integration)', () => {
     const summary2 = await db.importPacks([updatedPack])
     expect(summary2).toEqual({
       accountCount: 1,
+      accountIds: ['sc_2024_autumn_am2'],
       postCount: 2,
       newPostCount: 0,
       updatedPostCount: 2,

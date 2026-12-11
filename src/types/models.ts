@@ -81,6 +81,7 @@ export interface BackupPayloadV1 {
 
 export interface ImportSummary {
   accountCount: number
+  accountIds: string[]
   postCount: number
   newPostCount: number
   updatedPostCount: number

@@ -14,6 +14,7 @@ export function QuickImportModal() {
   } = useApp()
 
   const [text, setText] = useState('')
+  const [autoFollow, setAutoFollow] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -55,7 +56,9 @@ export function QuickImportModal() {
     setBusy(true)
     setError(null)
     try {
-      const res = await importJsonText(text)
+      const res = await importJsonText(text, {
+        autoFollowNewAccounts: autoFollow,
+      })
       if (!res.ok) {
         setError(res.error)
       } else {
@@ -76,7 +79,9 @@ export function QuickImportModal() {
       const contents = await Promise.all(
         Array.from(files).map((file) => file.text()),
       )
-      const res = await importJsonTexts(contents)
+      const res = await importJsonTexts(contents, {
+        autoFollowNewAccounts: autoFollow,
+      })
       if (!res.ok) {
         setError(res.error)
       } else {
@@ -129,6 +134,15 @@ export function QuickImportModal() {
               if (error) setError(null)
             }}
           />
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={autoFollow}
+              onChange={(e) => setAutoFollow(e.target.checked)}
+            />
+            <span>新規アカウントを自動フォロー（ホームの年度別TLタブに追加）</span>
+          </label>
 
           {error && <div className="alert-box error">{error}</div>}
 

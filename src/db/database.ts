@@ -190,6 +190,7 @@ export class DopabenDatabase {
     await tx.done
     return {
       accountCount: seenAccounts.size,
+      accountIds: Array.from(seenAccounts),
       postCount: newPostCount + updatedPostCount,
       newPostCount,
       updatedPostCount,
@@ -333,6 +334,23 @@ export class DopabenDatabase {
     }
     await tx.done
     return isFollowing
+  }
+
+  async followAccounts(accountIds: readonly string[]): Promise<number> {
+    const db = await this.getDb()
+    const tx = db.transaction('follows', 'readwrite')
+    const store = tx.objectStore('follows')
+    const now = Date.now()
+    let added = 0
+    for (const accountId of accountIds) {
+      const existing = await store.get(accountId)
+      if (!existing) {
+        await store.put({ accountId, followedAt: now + added })
+        added += 1
+      }
+    }
+    await tx.done
+    return added
   }
 
   async setSetting(key: string, value: string | boolean | number): Promise<void> {

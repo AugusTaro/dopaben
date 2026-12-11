@@ -14,6 +14,7 @@ import { navigateTo, parseHash } from '../logic/router'
 import {
   getAccountIdFromTab,
   getOrderedFollowedAccounts,
+  makeAccountTab,
   parseTimelineTabSetting,
   resolveValidTimelineTab,
 } from '../logic/timeline'
@@ -80,10 +81,12 @@ interface AppContextValue {
   setTheme: (theme: ThemeMode) => Promise<void>
   setSortMode: (mode: SortMode) => Promise<void>
   setTimelineTab: (tab: TimelineTab) => Promise<void>
+  openAccountTimeline: (accountId: string) => Promise<void>
   incrementReaction: (postId: string, kind: 'good' | 'bad') => Promise<void>
   resetPostCounts: (postId: string) => Promise<void>
   toggleBookmark: (postId: string) => Promise<void>
   toggleFollow: (accountId: string) => Promise<void>
+  followAccounts: (accountIds: string[]) => Promise<number>
   deletePost: (postId: string) => Promise<void>
   deleteAccount: (accountId: string) => Promise<void>
   importJsonText: (
@@ -239,6 +242,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTimelineTabState(nextTab)
     await dbInstance.setSetting('timelineTab', nextTab)
   }, [])
+
+  const followAccounts = useCallback(
+    async (accountIds: string[]): Promise<number> => {
+      if (accountIds.length === 0) return 0
+      const added = await dbInstance.followAccounts(accountIds)
+      if (added > 0) {
+        const now = Date.now()
+        setFollows((prev) => {
+          const existing = new Set(prev.map((f) => f.accountId))
+          const next = [...prev]
+          let seq = 0
+          for (const id of accountIds) {
+            if (!existing.has(id)) {
+              next.push({ accountId: id, followedAt: now + seq })
+              existing.add(id)
+              seq += 1
+            }
+          }
+          return next
+        })
+        showToast(`${added}件のアカウントをフォローしました（TLタブに追加）`)
+      }
+      return added
+    },
+    [showToast],
+  )
+
+  const openAccountTimeline = useCallback(
+    async (accountId: string) => {
+      await dbInstance.followAccounts([accountId])
+      setFollows((prev) => {
+        if (prev.some((f) => f.accountId === accountId)) return prev
+        return [...prev, { accountId, followedAt: Date.now() }]
+      })
+      const nextTab = makeAccountTab(accountId)
+      setTimelineTabState(nextTab)
+      await dbInstance.setSetting('timelineTab', nextTab)
+      navigate({ page: 'home' })
+    },
+    [navigate],
+  )
 
   const incrementReaction = useCallback(
     async (postId: string, kind: 'good' | 'bad') => {
@@ -435,10 +479,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTheme,
       setSortMode,
       setTimelineTab,
+      openAccountTimeline,
       incrementReaction,
       resetPostCounts,
       toggleBookmark,
       toggleFollow,
+      followAccounts,
       deletePost,
       deleteAccount,
       importJsonText,
@@ -469,10 +515,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTheme,
       setSortMode,
       setTimelineTab,
+      openAccountTimeline,
       incrementReaction,
       resetPostCounts,
       toggleBookmark,
       toggleFollow,
+      followAccounts,
       deletePost,
       deleteAccount,
       importJsonText,

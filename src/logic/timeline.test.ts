@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildScAm2SessionStatuses,
   filterPostsForTab,
   getAccountIdFromTab,
   getOrderedFollowedAccounts,
   makeAccountTab,
   parseTimelineTabSetting,
   resolveValidTimelineTab,
+  summarizeScAm2Progress,
 } from './timeline'
 import type { Account, FollowRecord, Post } from '../types/models'
 
@@ -124,5 +126,50 @@ describe('timeline tab helpers', () => {
     expect(
       getOrderedFollowedAccounts(follows, accountsMap).map((a) => a.id),
     ).toEqual(['sc_r06_autumn', 'sc_r06_spring'])
+  })
+
+  it('tracks import status and progress across all 10 SC AM2 sessions', () => {
+    const accComplete = makeAccount('sc_2024_autumn_am2', 'SC 令和6年秋 午前Ⅱ')
+    const accPartial = makeAccount('sc_2024_spring_am2', 'SC 令和6年春 午前Ⅱ')
+    const accountsMap = new Map([
+      [accComplete.id, accComplete],
+      [accPartial.id, accPartial],
+    ])
+    const posts: Post[] = [
+      ...Array.from({ length: 25 }, (_, i) =>
+        makePost(`q_a_${i}`, 'sc_2024_autumn_am2'),
+      ),
+      ...Array.from({ length: 10 }, (_, i) =>
+        makePost(`q_s_${i}`, 'sc_2024_spring_am2'),
+      ),
+    ]
+    const followedIds = new Set(['sc_2024_autumn_am2'])
+
+    const statuses = buildScAm2SessionStatuses(accountsMap, posts, followedIds)
+    expect(statuses).toHaveLength(10)
+
+    const autumn = statuses.find((s) => s.accountId === 'sc_2024_autumn_am2')
+    const spring = statuses.find((s) => s.accountId === 'sc_2024_spring_am2')
+    const empty = statuses.find((s) => s.accountId === 'sc_2026_autumn_am2')
+
+    expect(autumn?.state).toBe('complete')
+    expect(autumn?.importedCount).toBe(25)
+    expect(autumn?.isFollowing).toBe(true)
+
+    expect(spring?.state).toBe('partial')
+    expect(spring?.importedCount).toBe(10)
+    expect(spring?.isFollowing).toBe(false)
+
+    expect(empty?.state).toBe('empty')
+    expect(empty?.importedCount).toBe(0)
+
+    const summary = summarizeScAm2Progress(statuses)
+    expect(summary).toEqual({
+      completedSessions: 1,
+      importedSessions: 2,
+      totalSessions: 10,
+      totalPosts: 35,
+      expectedTotalPosts: 250,
+    })
   })
 })

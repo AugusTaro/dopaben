@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { ConfirmModal } from '../components/ConfirmModal'
-import { CopyIcon } from '../components/Icons'
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from '../components/Icons'
 import { useApp } from '../context/AppContext'
 import {
   buildGenericPrompt,
@@ -10,6 +10,10 @@ import {
   SC_EXAM_SESSIONS,
   SCHEMA_V1_SAMPLE_JSON,
 } from '../logic/prompts'
+import {
+  buildScAm2SessionStatuses,
+  summarizeScAm2Progress,
+} from '../logic/timeline'
 import type { ThemeMode } from '../types/models'
 
 type PromptTab = 'sc' | 'generic' | 'schema'
@@ -28,11 +32,15 @@ const THEME_CARDS: Array<{
 export function DataPage() {
   const {
     accounts,
+    accountsMap,
     posts,
     studyStatesMap,
     followedIds,
     theme,
     setTheme,
+    toggleFollow,
+    followAccounts,
+    openAccountTimeline,
     importJsonText,
     importJsonTexts,
     exportFullBackupJson,
@@ -44,14 +52,19 @@ export function DataPage() {
 
   // Import state
   const [importText, setImportText] = useState('')
+  const [autoFollowOnImport, setAutoFollowOnImport] = useState(true)
   const [importError, setImportError] = useState<string | null>(null)
   const [importSuccess, setImportSuccess] = useState<string | null>(null)
+  const [lastImportedAccountId, setLastImportedAccountId] = useState<
+    string | null
+  >(null)
   const [importing, setImporting] = useState(false)
   const importFileRef = useRef<HTMLInputElement | null>(null)
+  const importTextareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   // Prompt generator state
   const [promptTab, setPromptTab] = useState<PromptTab>('sc')
-  const [scSessionId, setScSessionId] = useState<string>('2024_autumn')
+  const [scSessionId, setScSessionId] = useState<string>('2026_autumn')
   const [scDivisionId, setScDivisionId] = useState<'am2' | 'am1'>('am2')
 
   // Backup / restore state
@@ -59,6 +72,23 @@ export function DataPage() {
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false)
   const restoreFileRef = useRef<HTMLInputElement | null>(null)
+
+  // SC AM2 10-session progress tracker
+  const scAm2Statuses = useMemo(
+    () => buildScAm2SessionStatuses(accountsMap, posts, followedIds),
+    [accountsMap, posts, followedIds],
+  )
+  const scAm2Summary = useMemo(
+    () => summarizeScAm2Progress(scAm2Statuses),
+    [scAm2Statuses],
+  )
+  const unfollowedImportedScIds = useMemo(
+    () =>
+      scAm2Statuses
+        .filter((s) => s.importedCount > 0 && !s.isFollowing)
+        .map((s) => s.accountId),
+    [scAm2Statuses],
+  )
 
   const promptOutput = useMemo(() => {
     if (promptTab === 'sc') return buildScPrompt(scSessionId, scDivisionId)
@@ -73,6 +103,62 @@ export function DataPage() {
     }
     return count
   }, [studyStatesMap])
+
+  const handleCopyScSessionPrompt = async (
+    sessionId: string,
+    sessionLabel: string,
+  ) => {
+    setPromptTab('sc')
+    setScSessionId(sessionId)
+    setScDivisionId('am2')
+    const prompt = buildScPrompt(sessionId, 'am2')
+    try {
+      await navigator.clipboard.writeText(prompt)
+      showToast(`SC ${sessionLabel} 午前Ⅱ のAIプロンプトをコピーしました`)
+    } catch {
+      showToast('プロンプト欄に表示しました（手動でコピーしてください）')
+    }
+  }
+
+  const handleQuickPasteAndImportSession = async (sessionId: string) => {
+    setScSessionId(sessionId)
+    setScDivisionId('am2')
+    setImportError(null)
+    setImportSuccess(null)
+    try {
+      const clip = await navigator.clipboard.readText()
+      if (!clip.trim()) {
+        importTextareaRef.current?.scrollIntoView({ behavior: 'smooth' })
+        importTextareaRef.current?.focus()
+        setImportError(
+          'クリップボードが空です。AIで整形したJSONをコピーしてから再度押すか、下の欄に貼り付けてください。',
+        )
+        return
+      }
+      setImporting(true)
+      const res = await importJsonText(clip, {
+        autoFollowNewAccounts: autoFollowOnImport,
+      })
+      if (!res.ok) {
+        setImportText(clip)
+        setImportError(res.error)
+        importTextareaRef.current?.scrollIntoView({ behavior: 'smooth' })
+      } else {
+        setLastImportedAccountId(res.summary.accountIds[0] ?? null)
+        setImportSuccess(
+          `${res.summary.accountCount}アカウント・${res.summary.postCount}問を取り込みました（新規 ${res.summary.newPostCount}問 / 更新 ${res.summary.updatedPostCount}問）。`,
+        )
+      }
+    } catch {
+      importTextareaRef.current?.scrollIntoView({ behavior: 'smooth' })
+      importTextareaRef.current?.focus()
+      setImportError(
+        'クリップボード読み取りが許可されませんでした。下のテキスト欄に貼り付けて「インポート実行」を押してください。',
+      )
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const handlePasteImport = async () => {
     setImportError(null)
@@ -96,11 +182,14 @@ export function DataPage() {
     setImportError(null)
     setImportSuccess(null)
     try {
-      const res = await importJsonText(importText)
+      const res = await importJsonText(importText, {
+        autoFollowNewAccounts: autoFollowOnImport,
+      })
       if (!res.ok) {
         setImportError(res.error)
       } else {
         setImportText('')
+        setLastImportedAccountId(res.summary.accountIds[0] ?? null)
         setImportSuccess(
           `${res.summary.accountCount}アカウント・${res.summary.postCount}問をインポートしました（新規 ${res.summary.newPostCount}問 / 更新 ${res.summary.updatedPostCount}問・学習履歴は保持）。`,
         )
@@ -118,10 +207,13 @@ export function DataPage() {
     setImportSuccess(null)
     try {
       const texts = await Promise.all(Array.from(files).map((f) => f.text()))
-      const res = await importJsonTexts(texts)
+      const res = await importJsonTexts(texts, {
+        autoFollowNewAccounts: autoFollowOnImport,
+      })
       if (!res.ok) {
         setImportError(res.error)
       } else {
+        setLastImportedAccountId(res.summary.accountIds[0] ?? null)
         setImportSuccess(
           `${files.length}ファイルから ${res.summary.accountCount}アカウント・${res.summary.postCount}問をインポートしました。`,
         )
@@ -229,6 +321,11 @@ export function DataPage() {
     }
   }
 
+  const progressPercent = Math.round(
+    (scAm2Summary.totalPosts / Math.max(1, scAm2Summary.expectedTotalPosts)) *
+      100,
+  )
+
   return (
     <div>
       <header className="sticky-header">
@@ -237,7 +334,162 @@ export function DataPage() {
         </div>
       </header>
 
-      {/* 1. Problem JSON Import */}
+      {/* 1. SC AM2 Past 10 Sessions Tracker & 1-Tap Workflow */}
+      <section
+        className="data-section"
+        aria-labelledby="sec-sc-tracker-title"
+      >
+        <div className="sc-tracker-header">
+          <div>
+            <h2 id="sec-sc-tracker-title" className="data-section-title">
+              SC 午前Ⅱ 過去10回分（取込・TL切替管理）
+            </h2>
+            <p className="data-section-desc" style={{ marginBottom: 8 }}>
+              各回のAIプロンプトを1タップコピー → AIでJSON化 →「貼付して取込」でそのままホームの年度別TLタブに追加されます。
+            </p>
+          </div>
+        </div>
+
+        <div className="sc-progress-box">
+          <div className="sc-progress-meta">
+            <span>
+              取込済み{' '}
+              <strong>
+                {scAm2Summary.importedSessions} / {scAm2Summary.totalSessions}
+              </strong>{' '}
+              回分（完了 {scAm2Summary.completedSessions}回）
+            </span>
+            <span>
+              <strong>
+                {scAm2Summary.totalPosts} / {scAm2Summary.expectedTotalPosts}
+              </strong>{' '}
+              問
+            </span>
+          </div>
+          <div className="sc-progress-track" aria-hidden="true">
+            <div
+              className="sc-progress-fill"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+          <div className="btn-row" style={{ marginTop: 10 }}>
+            <a
+              href="https://www.sc-siken.com/sckakomon.php"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline btn-sm"
+            >
+              <span>SC過去問道場を開く</span>
+              <ExternalLinkIcon />
+            </a>
+            {unfollowedImportedScIds.length > 0 && (
+              <button
+                type="button"
+                id="sc-follow-all-imported-btn"
+                className="btn btn-dark btn-sm"
+                onClick={() => void followAccounts(unfollowedImportedScIds)}
+              >
+                取込済みを一括でTLタブに追加（{unfollowedImportedScIds.length}件）
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="sc-session-list" role="list" aria-label="SC午前Ⅱ 過去10回分一覧">
+          {scAm2Statuses.map((item) => (
+            <div
+              key={item.accountId}
+              className="sc-session-row"
+              role="listitem"
+              data-session-id={item.session.id}
+            >
+              <div className="sc-session-info">
+                <div className="sc-session-title-line">
+                  <span className="sc-session-name">
+                    SC {item.session.label} 午前Ⅱ
+                  </span>
+                  <span className={`sc-status-badge ${item.state}`}>
+                    {item.state === 'complete' && (
+                      <CheckIcon width={12} height={12} />
+                    )}
+                    <span>
+                      {item.state === 'complete'
+                        ? `完了 ${item.importedCount}/${item.expectedCount}問`
+                        : item.state === 'partial'
+                          ? `一部 ${item.importedCount}/${item.expectedCount}問`
+                          : '未取込'}
+                    </span>
+                  </span>
+                </div>
+                {item.importedCount > 0 && (
+                  <div className="sc-session-sub">
+                    <button
+                      type="button"
+                      className={`sc-tl-chip${item.isFollowing ? ' active' : ''}`}
+                      onClick={() => void toggleFollow(item.accountId)}
+                    >
+                      {item.isFollowing ? 'TLタブ表示中' : 'TLタブ非表示（タップで追加）'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="sc-session-actions">
+                {item.importedCount > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void openAccountTimeline(item.accountId)}
+                    >
+                      TLで解く
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() =>
+                        void handleCopyScSessionPrompt(
+                          item.session.id,
+                          item.session.label,
+                        )
+                      }
+                    >
+                      プロンプト
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() =>
+                        void handleCopyScSessionPrompt(
+                          item.session.id,
+                          item.session.label,
+                        )
+                      }
+                    >
+                      プロンプト
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-dark btn-sm"
+                      disabled={importing}
+                      onClick={() =>
+                        void handleQuickPasteAndImportSession(item.session.id)
+                      }
+                    >
+                      貼付取込
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 2. Problem JSON Import */}
       <section className="data-section" aria-labelledby="sec-import-title">
         <h2 id="sec-import-title" className="data-section-title">
           問題データのインポート
@@ -249,6 +501,7 @@ export function DataPage() {
         </p>
 
         <textarea
+          ref={importTextareaRef}
           id="data-import-textarea"
           className="json-textarea"
           placeholder='AIで整形したJSONを貼り付け（```json ... ``` 付きでもそのままOK）'
@@ -259,9 +512,31 @@ export function DataPage() {
           }}
         />
 
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={autoFollowOnImport}
+            onChange={(e) => setAutoFollowOnImport(e.target.checked)}
+          />
+          <span>新規アカウントを自動フォロー（ホームの年度別TLタブに追加）</span>
+        </label>
+
         {importError && <div className="alert-box error">{importError}</div>}
         {importSuccess && (
-          <div className="alert-box success">{importSuccess}</div>
+          <div className="alert-box success">
+            <div>{importSuccess}</div>
+            {lastImportedAccountId && (
+              <div style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void openAccountTimeline(lastImportedAccountId)}
+                >
+                  今すぐこのTLで解く →
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         <div className="btn-row">
@@ -303,17 +578,21 @@ export function DataPage() {
         </div>
       </section>
 
-      {/* 2. SC Exam AI Prompt Generator */}
+      {/* 3. SC Exam AI Prompt Generator */}
       <section className="data-section" aria-labelledby="sec-prompt-title">
         <h2 id="sec-prompt-title" className="data-section-title">
           SC過去問 AI整形プロンプト生成
         </h2>
         <p className="data-section-desc">
           情報処理安全確保支援士（SC）の過去問などを ChatGPT / Gemini
-          でドパ勉用 JSON に整形するためのプロンプトを1タップでコピーできます。
+          でドパ勉用 JSON に整形するためのプロンプトを確認・1タップコピーできます。
         </p>
 
-        <div className="segmented-pills" role="tablist" aria-label="プロンプト種類">
+        <div
+          className="segmented-pills"
+          role="tablist"
+          aria-label="プロンプト種類"
+        >
           <button
             type="button"
             role="tab"
@@ -407,7 +686,7 @@ export function DataPage() {
         </div>
       </section>
 
-      {/* 3. Full Backup & Restore */}
+      {/* 4. Full Backup & Restore */}
       <section className="data-section" aria-labelledby="sec-backup-title">
         <h2 id="sec-backup-title" className="data-section-title">
           フルバックアップ・復元
@@ -515,7 +794,7 @@ export function DataPage() {
         </div>
       </section>
 
-      {/* 4. Display Theme */}
+      {/* 5. Display Theme */}
       <section className="data-section" aria-labelledby="sec-theme-title">
         <h2 id="sec-theme-title" className="data-section-title">
           表示テーマ
@@ -524,7 +803,11 @@ export function DataPage() {
           旧Twitter定番の3テーマから選択できます（PWAのステータスバー色にも連動）。
         </p>
 
-        <div className="theme-cards-grid" role="radiogroup" aria-label="表示テーマ選択">
+        <div
+          className="theme-cards-grid"
+          role="radiogroup"
+          aria-label="表示テーマ選択"
+        >
           {THEME_CARDS.map((card) => (
             <button
               key={card.id}
@@ -542,7 +825,7 @@ export function DataPage() {
         </div>
       </section>
 
-      {/* 5. Initial Sample Data */}
+      {/* 6. Initial Sample Data */}
       <section className="data-section" aria-labelledby="sec-sample-title">
         <h2 id="sec-sample-title" className="data-section-title">
           初期サンプルデータ
