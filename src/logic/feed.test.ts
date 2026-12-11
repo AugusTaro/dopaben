@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { classifyPost, computeWeaknessScore, generateWave } from './feed'
+import {
+  classifyPost,
+  computeWeaknessScore,
+  extractQuestionNumber,
+  generateWave,
+} from './feed'
 import type { Post, StudyState } from '../types/models'
 
 function makePost(id: string, order = 0): Post {
@@ -146,5 +151,45 @@ describe('generateWave', () => {
     expect(posts.map((p) => p.id)).toEqual(originalIds)
     expect(wave).toHaveLength(10)
     expect(new Set(wave.map((p) => p.id)).size).toBe(10)
+  })
+
+  it('extracts question numbers and supports sequential ordered mode across split imports', () => {
+    expect(
+      extractQuestionNumber({ id: 'sc_2024_autumn_am2_q12', text: '', order: 0 }),
+    ).toBe(12)
+    expect(
+      extractQuestionNumber({ id: 'custom_a', text: '【問7】問題文', order: 0 }),
+    ).toBe(7)
+    expect(
+      extractQuestionNumber({ id: 'custom_b', text: 'テスト', order: 4 }),
+    ).toBe(5)
+
+    // Out-of-order posts as if Q10, Q2, Q1, Q15 were imported in split batches
+    const posts = [
+      makePost('sc_2024_autumn_am2_q10', 0),
+      makePost('sc_2024_autumn_am2_q02', 1),
+      makePost('sc_2024_autumn_am2_q01', 0),
+      makePost('sc_2024_autumn_am2_q15', 1),
+    ]
+
+    const page1 = generateWave(posts, new Map(), {
+      mode: 'ordered',
+      waveSize: 2,
+      offset: 0,
+    })
+    const page2 = generateWave(posts, new Map(), {
+      mode: 'ordered',
+      waveSize: 2,
+      offset: 2,
+    })
+
+    expect(page1.map((p) => p.id)).toEqual([
+      'sc_2024_autumn_am2_q01',
+      'sc_2024_autumn_am2_q02',
+    ])
+    expect(page2.map((p) => p.id)).toEqual([
+      'sc_2024_autumn_am2_q10',
+      'sc_2024_autumn_am2_q15',
+    ])
   })
 })

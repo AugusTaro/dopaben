@@ -15,8 +15,6 @@ export interface ScExamDivision {
 }
 
 export const SC_EXAM_SESSIONS: readonly ScExamSession[] = [
-  { id: '2026_autumn', year: 2026, season: 'autumn', eraCode: 'r08_autumn', label: '令和8年秋', longLabel: '令和8年秋期' },
-  { id: '2026_spring', year: 2026, season: 'spring', eraCode: 'r08_spring', label: '令和8年春', longLabel: '令和8年春期' },
   { id: '2025_autumn', year: 2025, season: 'autumn', eraCode: 'r07_autumn', label: '令和7年秋', longLabel: '令和7年秋期' },
   { id: '2025_spring', year: 2025, season: 'spring', eraCode: 'r07_spring', label: '令和7年春', longLabel: '令和7年春期' },
   { id: '2024_autumn', year: 2024, season: 'autumn', eraCode: 'r06_autumn', label: '令和6年秋', longLabel: '令和6年秋期' },
@@ -25,6 +23,8 @@ export const SC_EXAM_SESSIONS: readonly ScExamSession[] = [
   { id: '2023_spring', year: 2023, season: 'spring', eraCode: 'r05_spring', label: '令和5年春', longLabel: '令和5年春期' },
   { id: '2022_autumn', year: 2022, season: 'autumn', eraCode: 'r04_autumn', label: '令和4年秋', longLabel: '令和4年秋期' },
   { id: '2022_spring', year: 2022, season: 'spring', eraCode: 'r04_spring', label: '令和4年春', longLabel: '令和4年春期' },
+  { id: '2021_autumn', year: 2021, season: 'autumn', eraCode: 'r03_autumn', label: '令和3年秋', longLabel: '令和3年秋期' },
+  { id: '2021_spring', year: 2021, season: 'spring', eraCode: 'r03_spring', label: '令和3年春', longLabel: '令和3年春期' },
 ]
 
 export const SC_EXAM_DIVISIONS: readonly ScExamDivision[] = [
@@ -41,7 +41,7 @@ export function getScAccountId(
 
 export function buildScPrompt(sessionId: string, divisionId: 'am2' | 'am1'): string {
   const session =
-    SC_EXAM_SESSIONS.find((s) => s.id === sessionId) ?? SC_EXAM_SESSIONS[4]
+    SC_EXAM_SESSIONS.find((s) => s.id === sessionId) ?? SC_EXAM_SESSIONS[0]
   const division =
     SC_EXAM_DIVISIONS.find((d) => d.id === divisionId) ?? SC_EXAM_DIVISIONS[0]
 

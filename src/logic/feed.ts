@@ -19,6 +19,43 @@ export function classifyPost(
   return score > 0 ? 'weak' : 'strong'
 }
 
+/**
+ * Extracts a natural question number from post.id (e.g. `_q05`) or post.text
+ * (e.g. `【問5】` / `問5`), falling back to `post.order + 1`.
+ */
+export function extractQuestionNumber(
+  post: Pick<Post, 'id' | 'text' | 'order'>,
+): number {
+  const idMatch = /(?:^|[_-])q(\d+)$/i.exec(post.id.trim())
+  if (idMatch) {
+    return Number.parseInt(idMatch[1], 10)
+  }
+  const textMatch = /^\s*【?(?:サンプル)?問\s*(\d+)/.exec(post.text)
+  if (textMatch) {
+    return Number.parseInt(textMatch[1], 10)
+  }
+  return post.order + 1
+}
+
+export function sortPostsInOrder(
+  posts: readonly Post[],
+  accountOrderMap?: ReadonlyMap<string, number>,
+): Post[] {
+  return [...posts].sort((a, b) => {
+    if (a.accountId !== b.accountId) {
+      const rankA = accountOrderMap?.get(a.accountId) ?? Number.MAX_SAFE_INTEGER
+      const rankB = accountOrderMap?.get(b.accountId) ?? Number.MAX_SAFE_INTEGER
+      if (rankA !== rankB) return rankA - rankB
+      return a.accountId.localeCompare(b.accountId)
+    }
+    const numA = extractQuestionNumber(a)
+    const numB = extractQuestionNumber(b)
+    if (numA !== numB) return numA - numB
+    if (a.order !== b.order) return a.order - b.order
+    return a.id.localeCompare(b.id)
+  })
+}
+
 function shuffle<T>(items: readonly T[], rng: () => number): T[] {
   const arr = [...items]
   for (let i = arr.length - 1; i > 0; i--) {
@@ -69,15 +106,18 @@ export interface GenerateWaveOptions {
   mode: SortMode
   waveSize?: number
   recentPostIds?: readonly string[]
+  offset?: number
+  accountOrderMap?: ReadonlyMap<string, number>
   rng?: () => number
 }
 
 /**
  * Generates the next timeline wave of posts without mutating input arrays.
+ * - Ordered mode returns posts sequentially by account and question number (Q1..Q25).
  * - Weakness mode targets 55% weak / 30% new / 15% strong, dynamically redistributing
  *   unused slots if any bucket is smaller than its target allocation.
  * - Random mode uses Fisher-Yates shuffle.
- * - Boundary protection prevents the start of the new wave from immediately repeating
+ * - Boundary protection prevents the start of a shuffled wave from immediately repeating
  *   the tail of the previous wave when pool size allows.
  */
 export function generateWave(
@@ -86,6 +126,13 @@ export function generateWave(
   options: GenerateWaveOptions,
 ): Post[] {
   if (posts.length === 0) return []
+
+  if (options.mode === 'ordered') {
+    const sorted = sortPostsInOrder(posts, options.accountOrderMap)
+    const size = options.waveSize ?? 25
+    const start = Math.max(0, options.offset ?? 0)
+    return sorted.slice(start, start + size)
+  }
 
   const rng = options.rng ?? Math.random
   const desiredSize = options.waveSize ?? 15
@@ -156,13 +203,11 @@ export function generateWave(
       counts.strong,
       (post) => {
         const score = computeWeaknessScore(statesMap.get(post.id))
-        // Slightly prefer less deeply mastered items while keeping variety
         return 1 / (1 + Math.max(0, -score) * 0.35)
       },
       rng,
     )
 
-    // Interleave picked buckets so timeline feels natural while prioritizing weak items
     selected = shuffle([...pickedWeak, ...pickedNew, ...pickedStrong], rng)
   }
 
@@ -184,7 +229,6 @@ export function generateWave(
       }
     }
 
-    // Also try to avoid putting the immediate last post at index 1 if pool is large enough
     if (selected.length > 2 && selected[1].id === immediateLastId) {
       const swapIdx = selected.findIndex(
         (post, idx) => idx >= 2 && !recentSet.has(post.id),

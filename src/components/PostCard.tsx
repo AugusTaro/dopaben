@@ -21,6 +21,14 @@ interface BurstEffect {
   kind: 'good' | 'bad'
 }
 
+/**
+ * Reveal stages:
+ * 0 = question only
+ * 1 = question + Reply 1 (正解)
+ * 2 = question + Reply 1 (正解) + Reply 2 (解説 + 図表 + 出典)
+ */
+type RevealStage = 0 | 1 | 2
+
 export function PostCard({ post, account }: PostCardProps) {
   const {
     studyStatesMap,
@@ -38,7 +46,7 @@ export function PostCard({ post, account }: PostCardProps) {
   const badCount = state?.badCount ?? 0
   const bookmarked = state?.bookmarked ?? false
 
-  const [expanded, setExpanded] = useState(false)
+  const [revealStage, setRevealStage] = useState<RevealStage>(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [bouncing, setBouncing] = useState<'good' | 'bad' | 'bookmark' | null>(
@@ -141,6 +149,15 @@ export function PostCard({ post, account }: PostCardProps) {
     post.explanationImages.length > 0 ||
     Boolean(post.sourceUrl)
 
+  const handleToggleQuestion = () => {
+    setRevealStage((prev) => (prev === 0 ? 1 : 0))
+  }
+
+  const handleToggleExplanation = () => {
+    if (!hasExplanationReply) return
+    setRevealStage((prev) => (prev === 2 ? 1 : 2))
+  }
+
   return (
     <>
       <article className="post-card" data-post-id={post.id}>
@@ -153,7 +170,9 @@ export function PostCard({ post, account }: PostCardProps) {
             >
               <Avatar avatar={authorAvatar} name={authorName} />
             </button>
-            {expanded && <div className="thread-line" aria-hidden="true" />}
+            {revealStage >= 1 && (
+              <div className="thread-line" aria-hidden="true" />
+            )}
           </div>
 
           <div className="post-content-col">
@@ -244,12 +263,12 @@ export function PostCard({ post, account }: PostCardProps) {
               className="post-body-trigger"
               role="button"
               tabIndex={0}
-              aria-expanded={expanded}
-              onClick={() => setExpanded((prev) => !prev)}
+              aria-expanded={revealStage >= 1}
+              onClick={handleToggleQuestion}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
-                  setExpanded((prev) => !prev)
+                  handleToggleQuestion()
                 }
               }}
             >
@@ -275,8 +294,8 @@ export function PostCard({ post, account }: PostCardProps) {
                 </div>
               )}
 
-              {!expanded && (
-                <div className="reply-hint">タップして正解・解説を表示</div>
+              {revealStage === 0 && (
+                <div className="reply-hint">タップして正解を表示</div>
               )}
             </div>
 
@@ -349,28 +368,51 @@ export function PostCard({ post, account }: PostCardProps) {
           </div>
         </div>
 
-        {expanded && (
+        {revealStage >= 1 && (
           <div className="reply-thread" aria-label="正解と解説リプライ">
-            {/* Reply 1: 正解 */}
+            {/* Reply 1: 正解（タップでさらに解説を展開） */}
             <div className="reply-item">
               <div className="post-avatar-col">
                 <Avatar avatar={authorAvatar} name={authorName} size="sm" />
-                {hasExplanationReply && (
+                {hasExplanationReply && revealStage === 2 && (
                   <div className="thread-line" aria-hidden="true" />
                 )}
               </div>
-              <div className="reply-body-box">
+              <div
+                className={`reply-body-box${hasExplanationReply ? ' reply-expandable' : ''}`}
+                role={hasExplanationReply ? 'button' : undefined}
+                tabIndex={hasExplanationReply ? 0 : undefined}
+                aria-expanded={hasExplanationReply ? revealStage === 2 : undefined}
+                onClick={
+                  hasExplanationReply ? handleToggleExplanation : undefined
+                }
+                onKeyDown={
+                  hasExplanationReply
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          handleToggleExplanation()
+                        }
+                      }
+                    : undefined
+                }
+              >
                 <div className="reply-meta">
                   <span className="post-author-name">{authorName}</span>
                   <span className="reply-badge answer">正解</span>
                 </div>
                 <p className="reply-answer-text">{post.answer}</p>
+                {hasExplanationReply && revealStage === 1 && (
+                  <div className="reply-expand-cta">
+                    タップして解説を表示
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Reply 2: 解説 + 図表 + 出典リンク */}
-            {hasExplanationReply && (
-              <div className="reply-item">
+            {/* Reply 2: 解説 + 図表 + 出典リンク（2段階目タップで展開） */}
+            {hasExplanationReply && revealStage === 2 && (
+              <div className="reply-item reply-item-explanation">
                 <div className="post-avatar-col">
                   <Avatar avatar={authorAvatar} name={authorName} size="sm" />
                 </div>
@@ -378,6 +420,16 @@ export function PostCard({ post, account }: PostCardProps) {
                   <div className="reply-meta">
                     <span className="post-author-name">{authorName}</span>
                     <span className="reply-badge explanation">解説</span>
+                    <button
+                      type="button"
+                      className="reply-collapse-btn"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setRevealStage(1)
+                      }}
+                    >
+                      解説を閉じる
+                    </button>
                   </div>
                   {post.explanation && (
                     <p className="reply-explanation-text">{post.explanation}</p>

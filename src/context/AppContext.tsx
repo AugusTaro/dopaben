@@ -169,7 +169,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     applyThemeToDocument(resolvedTheme)
 
     const savedSort = settingsMap.get('sortMode')
-    setSortModeState(savedSort === 'random' ? 'random' : 'weakness')
+    setSortModeState(
+      savedSort === 'random' || savedSort === 'ordered'
+        ? savedSort
+        : 'weakness',
+    )
 
     const parsedTab = parseTimelineTabSetting(settingsMap.get('timelineTab'))
     setTimelineTabState(

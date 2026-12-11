@@ -9,10 +9,10 @@ import {
 import { parseImportPacks } from './importer'
 
 describe('SC prompt generator', () => {
-  it('covers R4 Spring through R8 Autumn (10 sessions) and AM2 / AM1', () => {
+  it('covers R3 Spring through R7 Autumn (10 published IPA sessions) and AM2 / AM1', () => {
     expect(SC_EXAM_SESSIONS).toHaveLength(10)
-    expect(SC_EXAM_SESSIONS[0].label).toBe('令和8年秋')
-    expect(SC_EXAM_SESSIONS[SC_EXAM_SESSIONS.length - 1].label).toBe('令和4年春')
+    expect(SC_EXAM_SESSIONS[0].label).toBe('令和7年秋')
+    expect(SC_EXAM_SESSIONS[SC_EXAM_SESSIONS.length - 1].label).toBe('令和3年春')
     expect(SC_EXAM_DIVISIONS.map((d) => d.id)).toEqual(['am2', 'am1'])
   })
 

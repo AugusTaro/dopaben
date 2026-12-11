@@ -150,7 +150,7 @@ describe('timeline tab helpers', () => {
 
     const autumn = statuses.find((s) => s.accountId === 'sc_2024_autumn_am2')
     const spring = statuses.find((s) => s.accountId === 'sc_2024_spring_am2')
-    const empty = statuses.find((s) => s.accountId === 'sc_2026_autumn_am2')
+    const empty = statuses.find((s) => s.accountId === 'sc_2025_autumn_am2')
 
     expect(autumn?.state).toBe('complete')
     expect(autumn?.importedCount).toBe(25)

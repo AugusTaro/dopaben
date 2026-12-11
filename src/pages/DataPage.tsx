@@ -64,7 +64,7 @@ export function DataPage() {
 
   // Prompt generator state
   const [promptTab, setPromptTab] = useState<PromptTab>('sc')
-  const [scSessionId, setScSessionId] = useState<string>('2026_autumn')
+  const [scSessionId, setScSessionId] = useState<string>('2025_autumn')
   const [scDivisionId, setScDivisionId] = useState<'am2' | 'am1'>('am2')
 
   // Backup / restore state
@@ -374,6 +374,15 @@ export function DataPage() {
           </div>
           <div className="btn-row" style={{ marginTop: 10 }}>
             <a
+              href="https://colab.research.google.com/github/AugusTaro/dopaben/blob/main/tools/dopaben_sc_am2_collector.ipynb"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary btn-sm"
+            >
+              <span>Colabで10回分を自動生成</span>
+              <ExternalLinkIcon />
+            </a>
+            <a
               href="https://www.sc-siken.com/sckakomon.php"
               target="_blank"
               rel="noopener noreferrer"
@@ -629,7 +638,7 @@ export function DataPage() {
           <div className="select-grid-2">
             <div className="form-field">
               <label htmlFor="sc-session-select" className="form-label">
-                試験回（令和4年春〜令和8年秋）
+                試験回（令和3年春〜令和7年秋）
               </label>
               <select
                 id="sc-session-select"

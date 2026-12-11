@@ -4,7 +4,7 @@ import { ConfirmModal } from '../components/ConfirmModal'
 import { ArrowLeftIcon } from '../components/Icons'
 import { PostCard } from '../components/PostCard'
 import { useApp } from '../context/AppContext'
-import { computeWeaknessScore } from '../logic/feed'
+import { computeWeaknessScore, sortPostsInOrder } from '../logic/feed'
 import { exportAccountPack } from '../logic/importer'
 
 interface ProfilePageProps {
@@ -35,9 +35,7 @@ export function ProfilePage({ accountId }: ProfilePageProps) {
 
   const accountPosts = useMemo(
     () =>
-      posts
-        .filter((p) => p.accountId === accountId)
-        .sort((a, b) => a.order - b.order),
+      sortPostsInOrder(posts.filter((p) => p.accountId === accountId)),
     [posts, accountId],
   )
 

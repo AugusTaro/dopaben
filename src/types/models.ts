@@ -1,5 +1,5 @@
 export type ThemeMode = 'light' | 'dim' | 'black'
-export type SortMode = 'weakness' | 'random'
+export type SortMode = 'weakness' | 'random' | 'ordered'
 export type TimelineTab = 'recommended' | 'following' | `account:${string}`
 
 export interface Account {

@@ -335,6 +335,12 @@ a:hover {
   min-width: 0;
 }
 
+.header-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .header-title {
   margin: 0;
   font-size: 19px;
@@ -343,6 +349,19 @@ a:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.header-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .header-subtitle {
@@ -899,6 +918,46 @@ a:hover {
 .reply-body-box {
   padding-bottom: 6px;
   min-width: 0;
+}
+
+.reply-expandable {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  padding: 4px 8px 6px;
+  margin: -4px -8px 0;
+  transition: background-color 0.14s ease;
+}
+
+.reply-expandable:hover {
+  background: var(--surface-hover);
+}
+
+.reply-expand-cta {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.reply-item-explanation {
+  animation: replyReveal 0.18s ease-out;
+}
+
+.reply-collapse-btn {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.reply-collapse-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .reply-meta {

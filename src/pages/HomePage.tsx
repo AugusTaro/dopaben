@@ -18,10 +18,12 @@ import {
 } from '../logic/timeline'
 import type { FeedItem, Post, SortMode, TimelineTab } from '../types/models'
 
-const WAVE_SIZE = 15
+const SHUFFLE_WAVE_SIZE = 15
+const ORDERED_WAVE_SIZE = 25
 
 export function HomePage() {
   const {
+    accounts,
     posts,
     accountsMap,
     studyStatesMap,
@@ -40,6 +42,7 @@ export function HomePage() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [shuffleNonce, setShuffleNonce] = useState(0)
   const [feedItems, setFeedItems] = useState<FeedItem[]>([])
+  const [orderedReachedEnd, setOrderedReachedEnd] = useState(false)
   const [canScrollLeft, setCanScrollLeft] = useState(false)
   const [canScrollRight, setCanScrollRight] = useState(false)
 
@@ -47,6 +50,7 @@ export function HomePage() {
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const tabScrollRef = useRef<HTMLDivElement | null>(null)
   const waveSeqRef = useRef(0)
+  const orderedOffsetRef = useRef(0)
 
   const effectiveTab = useMemo(
     () => resolveValidTimelineTab(timelineTab, followedIds, accountsMap),
@@ -63,6 +67,17 @@ export function HomePage() {
   useEffect(() => {
     studyStatesRef.current = studyStatesMap
   }, [studyStatesMap])
+
+  const accountOrderMap = useMemo(() => {
+    const map = new Map<string, number>()
+    accounts.forEach((acc, idx) => map.set(acc.id, idx))
+    return map
+  }, [accounts])
+
+  const accountOrderMapRef = useRef(accountOrderMap)
+  useEffect(() => {
+    accountOrderMapRef.current = accountOrderMap
+  }, [accountOrderMap])
 
   const followedKey = useMemo(
     () => Array.from(followedIds).sort().join(','),
@@ -97,14 +112,24 @@ export function HomePage() {
     const pool = candidatePostsRef.current
     if (pool.length === 0) {
       setFeedItems([])
+      orderedOffsetRef.current = 0
+      setOrderedReachedEnd(false)
       return
     }
     waveSeqRef.current += 1
     const waveId = waveSeqRef.current
+    const waveSize =
+      sortMode === 'ordered' ? ORDERED_WAVE_SIZE : SHUFFLE_WAVE_SIZE
     const wave = generateWave(pool, studyStatesRef.current, {
       mode: sortMode,
-      waveSize: WAVE_SIZE,
+      waveSize,
+      offset: 0,
+      accountOrderMap: accountOrderMapRef.current,
     })
+    orderedOffsetRef.current = wave.length
+    setOrderedReachedEnd(
+      sortMode === 'ordered' && wave.length >= pool.length,
+    )
     setFeedItems(
       wave.map((post, idx) => ({
         key: `${post.id}__w${waveId}_${idx}`,
@@ -117,13 +142,45 @@ export function HomePage() {
     const pool = candidatePostsRef.current
     if (pool.length === 0) return
 
+    if (sortMode === 'ordered') {
+      const startOffset = orderedOffsetRef.current
+      if (startOffset >= pool.length) {
+        setOrderedReachedEnd(true)
+        return
+      }
+      const nextWave = generateWave(pool, studyStatesRef.current, {
+        mode: 'ordered',
+        waveSize: ORDERED_WAVE_SIZE,
+        offset: startOffset,
+        accountOrderMap: accountOrderMapRef.current,
+      })
+      if (nextWave.length === 0) {
+        setOrderedReachedEnd(true)
+        return
+      }
+      orderedOffsetRef.current = startOffset + nextWave.length
+      if (orderedOffsetRef.current >= pool.length) {
+        setOrderedReachedEnd(true)
+      }
+      waveSeqRef.current += 1
+      const waveId = waveSeqRef.current
+      setFeedItems((prev) => [
+        ...prev,
+        ...nextWave.map((post, idx) => ({
+          key: `${post.id}__w${waveId}_${idx}`,
+          post,
+        })),
+      ])
+      return
+    }
+
     setFeedItems((prev) => {
       const recentIds = prev.slice(-3).map((item) => item.post.id)
       waveSeqRef.current += 1
       const waveId = waveSeqRef.current
       const nextWave = generateWave(pool, studyStatesRef.current, {
         mode: sortMode,
-        waveSize: WAVE_SIZE,
+        waveSize: SHUFFLE_WAVE_SIZE,
         recentPostIds: recentIds,
       })
       const nextItems = nextWave.map((post, idx) => ({
@@ -137,6 +194,7 @@ export function HomePage() {
   useEffect(() => {
     const node = sentinelRef.current
     if (!node || candidatePosts.length === 0) return
+    if (sortMode === 'ordered' && orderedReachedEnd) return
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -149,7 +207,7 @@ export function HomePage() {
 
     observer.observe(node)
     return () => observer.disconnect()
-  }, [appendNextWave, candidatePosts.length])
+  }, [appendNextWave, candidatePosts.length, sortMode, orderedReachedEnd])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -210,18 +268,24 @@ export function HomePage() {
     setMenuOpen(false)
     await setSortMode(mode)
     window.scrollTo({ top: 0, behavior: 'smooth' })
-    showToast(
+    const label =
       mode === 'weakness'
         ? '「苦手優先」モードに切り替えました'
-        : '「完全ランダム」モードに切り替えました',
-    )
+        : mode === 'random'
+          ? '「完全ランダム」モードに切り替えました'
+          : '「番号順（問1→順）」モードに切り替えました'
+    showToast(label)
   }
 
   const handleReshuffle = () => {
     setMenuOpen(false)
     setShuffleNonce((n) => n + 1)
     window.scrollTo({ top: 0, behavior: 'smooth' })
-    showToast('タイムラインをリシャッフルしました')
+    showToast(
+      sortMode === 'ordered'
+        ? '先頭（問1）から表示し直しました'
+        : 'タイムラインをリシャッフルしました',
+    )
   }
 
   // Filter out any deleted posts in place without reordering remaining items
@@ -236,6 +300,13 @@ export function HomePage() {
     return result
   }, [feedItems, postsById])
 
+  const sortModeBadge =
+    sortMode === 'ordered'
+      ? '番号順'
+      : sortMode === 'random'
+        ? 'ランダム'
+        : '苦手優先'
+
   return (
     <div>
       <header className="sticky-header">
@@ -245,7 +316,10 @@ export function HomePage() {
               <BrandIcon width={26} height={26} />
             </span>
             <div style={{ minWidth: 0 }}>
-              <h1 className="header-title">ホーム</h1>
+              <div className="header-title-row">
+                <h1 className="header-title">ホーム</h1>
+                <span className="header-mode-pill">{sortModeBadge}</span>
+              </div>
               {activeAccount && (
                 <button
                   type="button"
@@ -274,9 +348,10 @@ export function HomePage() {
 
             {menuOpen && (
               <div className="popover-menu" role="menu">
-                <div className="popover-header">タイムラインの出題モード</div>
+                <div className="popover-header">タイムラインの出題順</div>
                 <button
                   type="button"
+                  id="sort-mode-weakness"
                   className="popover-item"
                   role="menuitemradio"
                   aria-checked={sortMode === 'weakness'}
@@ -296,6 +371,7 @@ export function HomePage() {
                 </button>
                 <button
                   type="button"
+                  id="sort-mode-random"
                   className="popover-item"
                   role="menuitemradio"
                   aria-checked={sortMode === 'random'}
@@ -313,6 +389,26 @@ export function HomePage() {
                     />
                   )}
                 </button>
+                <button
+                  type="button"
+                  id="sort-mode-ordered"
+                  className="popover-item"
+                  role="menuitemradio"
+                  aria-checked={sortMode === 'ordered'}
+                  onClick={() => void handleSelectSort('ordered')}
+                >
+                  <div>
+                    <div>番号順（問1→順）</div>
+                    <span className="popover-item-desc">
+                      試験の問題番号どおりに順番に出題
+                    </span>
+                  </div>
+                  {sortMode === 'ordered' && (
+                    <CheckIcon
+                      style={{ color: 'var(--accent)', flexShrink: 0 }}
+                    />
+                  )}
+                </button>
                 <div className="popover-divider" />
                 <button
                   type="button"
@@ -321,7 +417,11 @@ export function HomePage() {
                   role="menuitem"
                   onClick={handleReshuffle}
                 >
-                  <span>手動リシャッフル</span>
+                  <span>
+                    {sortMode === 'ordered'
+                      ? '先頭（問1）からやり直す'
+                      : '手動リシャッフル'}
+                  </span>
                   <RefreshIcon />
                 </button>
                 <button
@@ -493,13 +593,23 @@ export function HomePage() {
           </section>
 
           <div ref={sentinelRef} className="feed-sentinel">
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={appendNextWave}
-            >
-              次の問題ウェーブを読み込む
-            </button>
+            {sortMode === 'ordered' && orderedReachedEnd ? (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={handleReshuffle}
+              >
+                全{candidatePosts.length}問を表示済み（先頭からもう1周する）
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={appendNextWave}
+              >
+                次の問題ウェーブを読み込む
+              </button>
+            )}
           </div>
         </>
       )}
